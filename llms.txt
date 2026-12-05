@@ -63,6 +63,9 @@ Standard formatter function implementing `http-error-kit` `IFormatter`.
 ### `toMcpProtocolError(error: unknown): IMcpProtocolError`
 Maps caught errors directly to JSON-RPC 2.0 protocol error structures.
 
+### `fromMcpError(input: unknown, options?: IFromMcpErrorOptions): KitHttpError`
+Converts a failure from an MCP server or agent call (tool result with `isError`, SDK `McpError`, JSON-RPC error, `Error`, string) into an `http-error-kit` error to throw from an API route. Default `gateway` mode: 400/404/409/410/422 pass through with the upstream message; rate limits become 503 with `Retry-After`; timeouts 504; everything else 502 with a generic message. Options: `mode: "passthrough"`, `passthroughStatuses`, `exposeUpstreamMessage`, `message` (string or function). The upstream error is on non-enumerable `cause` for logging.
+
 ### `mapStatusToMcpCode(statusCode: number): number`
 Maps standard HTTP status codes to corresponding JSON-RPC / MCP numeric codes (e.g., 404 -> -32004, 400 -> -32602, 500 -> -32603).
 
@@ -70,4 +73,4 @@ Maps standard HTTP status codes to corresponding JSON-RPC / MCP numeric codes (e
 1. Wrap MCP tool execution blocks in `try ... catch` and delegate caught exceptions to `toMcpToolResult(err)`.
 2. Inspect `_meta.error.retryable` and `_meta.error.recoveryHint` in error responses before retrying or escalating failures.
 3. For rate limit errors (`429`), respect `_meta.error.retryAfter` before dispatching subsequent requests.
-
+4. In API routes that call an MCP server or agent, `throw fromMcpError(errOrResult)` instead of mapping statuses by hand; keep upstream 5xx messages hidden unless known to be safe.

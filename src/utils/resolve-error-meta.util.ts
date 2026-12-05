@@ -14,7 +14,7 @@ import type {
  * Extracts a normalized Retry-After header value if present.
  */
 const extractRetryAfterHeader = (
-  headers?: Record<string, string>
+  headers?: Record<string, string>,
 ): number | string | undefined => {
   if (!headers) return undefined;
 
@@ -29,7 +29,7 @@ const extractRetryAfterHeader = (
  * Safely casts an unknown value to a non-null object record if applicable.
  */
 const asObjectRecord = (
-  value?: unknown
+  value?: unknown,
 ): Record<string, unknown> | undefined => {
   return typeof value === "object" && value !== null
     ? (value as Record<string, unknown>)
@@ -41,7 +41,7 @@ const asObjectRecord = (
  */
 const resolveCategory = (
   statusCode: number,
-  options?: IMcpToolResultOptions
+  options?: IMcpToolResultOptions,
 ): McpErrorCategory => {
   if (options?.category) {
     return options.category;
@@ -74,7 +74,7 @@ const resolveCategory = (
  */
 const resolveRetryable = (
   statusCode: number,
-  options?: IMcpToolResultOptions
+  options?: IMcpToolResultOptions,
 ): boolean => {
   return typeof options?.retryable === "boolean"
     ? options.retryable
@@ -87,7 +87,7 @@ const resolveRetryable = (
 const resolveRecoveryHint = (
   category: McpErrorCategory,
   detailsObj?: Record<string, unknown>,
-  options?: IMcpToolResultOptions
+  options?: IMcpToolResultOptions,
 ): string => {
   if (options?.recoveryHint) {
     return options.recoveryHint;
@@ -106,7 +106,7 @@ const resolveRecoveryHint = (
 const resolveRetryAfter = (
   headers?: Record<string, string>,
   detailsObj?: Record<string, unknown>,
-  options?: IMcpToolResultOptions
+  options?: IMcpToolResultOptions,
 ): number | string | undefined => {
   if (options?.retryAfter !== undefined) {
     return options.retryAfter;
@@ -138,7 +138,7 @@ const resolveRetryAfter = (
  * @example
  * ```typescript
  * const meta = resolveErrorMeta(429, -32029, { "retry-after": "30" });
- * // { category: "RATE_LIMIT", code: -32029, recoveryHint: "...", retryable: true, retryAfter: 30 }
+ * // { category: "RATE_LIMIT", code: -32029, recoveryHint: "...", retryable: true, status: 429, retryAfter: 30 }
  * ```
  */
 export const resolveErrorMeta = (
@@ -146,7 +146,7 @@ export const resolveErrorMeta = (
   mcpCode: number,
   headers?: Record<string, string>,
   details?: unknown,
-  options?: IMcpToolResultOptions
+  options?: IMcpToolResultOptions,
 ): IMcpErrorMeta => {
   const category = resolveCategory(statusCode, options);
   const detailsObj = asObjectRecord(details);
@@ -159,6 +159,7 @@ export const resolveErrorMeta = (
     code: mcpCode,
     recoveryHint,
     retryable,
+    status: statusCode,
   };
 
   if (retryAfter !== undefined) {

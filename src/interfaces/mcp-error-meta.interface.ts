@@ -23,6 +23,11 @@ export interface IMcpErrorMeta {
   recoveryHint: string;
   retryAfter?: number | string;
   retryable: boolean;
+  /**
+   * The original HTTP status code. Lets `fromMcpError` restore the exact status
+   * when both sides use this formatter.
+   */
+  status?: number;
 }
 
 /**

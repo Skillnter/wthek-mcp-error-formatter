@@ -1,3 +1,4 @@
+export { fromMcpError } from "./from-mcp-error.lib";
 export { mapStatusToMcpCode } from "./map-status-to-mcp-code.lib";
 export {
   KitMcpErrorFormatter,
