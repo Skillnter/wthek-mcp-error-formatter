@@ -1,3 +1,7 @@
+export type {
+  FromMcpErrorMode,
+  IFromMcpErrorOptions,
+} from "./from-mcp-error-options.interface";
 export type { IMcpContentItem } from "./mcp-content-item.interface";
 export type {
   IMcpErrorMeta,
@@ -9,3 +13,7 @@ export type { IMcpProtocolError } from "./mcp-protocol-error.interface";
 export type { IMcpToolResult } from "./mcp-tool-result.interface";
 export type { IMcpToolResultOptions } from "./mcp-tool-result-options.interface";
 export type { IExtractedErrorComponents } from "./mcp-extracted-error-components.interface";
+export type {
+  IUpstreamMcpError,
+  UpstreamMcpErrorSource,
+} from "./upstream-mcp-error.interface";
