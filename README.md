@@ -29,6 +29,7 @@ Built specifically for MCP servers and AI tool pipelines already using or adopti
 ![Vercel Edge](https://img.shields.io/badge/Vercel%20Edge-000000?logo=vercel&logoColor=white)
 ![Node Agnostic](https://img.shields.io/badge/Runtime-Node--Agnostic-22c55e)<!-- Runtimes & Compatibility --><!-- Specs, Types & Docs -->
 ![NPM Type Definitions](https://img.shields.io/npm/types/%40wthek%2Fmcp-error-formatter)
+![Module](https://img.shields.io/badge/Module-ESM%20%2B%20CJS-blue)
 ![MCP](https://img.shields.io/badge/MCP-Model%20Context%20Protocol-6366f1)
 ![JSON-RPC 2.0](https://img.shields.io/badge/JSON--RPC-2.0-6366f1)<!-- Specs, Types & Docs --><!-- Sponsorship & Funding -->
 [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-121013?logo=github&logoColor=white)](https://skillnter.github.io/wthek-mcp-error-formatter/)
