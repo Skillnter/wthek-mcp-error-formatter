@@ -1,4 +1,4 @@
-import { KitHttpError } from "http-error-kit";
+import { isKitError, KitGeneralError, KitHttpError } from "http-error-kit";
 import { getStatusDescription } from "http-response-status-code";
 
 import {
@@ -86,9 +86,13 @@ const resolveMessage = (
  * become 504, and everything else becomes 502. The full upstream error is attached as
  * a non-enumerable `cause` for logging and never appears in the response.
  *
+ * An `http-error-kit` error (e.g. `NotFoundError`, or the result of an earlier
+ * `fromMcpError` call) is returned unchanged, so it is safe to call in a `catch` block
+ * that also catches errors you threw yourself.
+ *
  * @param {unknown} input - The value caught from the MCP call.
  * @param {IFromMcpErrorOptions} [options] - Mode and message options.
- * @returns {KitHttpError} An HTTP error to throw.
+ * @returns {KitHttpError | KitGeneralError} An HTTP error to throw.
  *
  * @example
  * ```typescript
@@ -106,7 +110,11 @@ const resolveMessage = (
 export const fromMcpError = (
   input: unknown,
   options: IFromMcpErrorOptions = {},
-): KitHttpError => {
+): KitHttpError | KitGeneralError => {
+  if (isKitError(input)) {
+    return input;
+  }
+
   const upstream = extractUpstreamError(input);
   const status =
     options.mode === "passthrough"

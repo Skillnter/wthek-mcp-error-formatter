@@ -290,6 +290,8 @@ app.get("/users/:id", async (req, res) => {
 
 `fromMcpError` accepts a tool result with `isError: true`, an `McpError` thrown by the MCP SDK client, a JSON-RPC error object or response, any `Error`, a string, or any other value.
 
+An `http-error-kit` error (for example your own `NotFoundError`, or the result of an earlier `fromMcpError` call) is returned unchanged, so wrapping the whole route in one `try`/`catch` as above is safe: the `404` thrown inside the `try` is still a `404` after the `catch`.
+
 #### Choosing the status
 
 The MCP server is an **upstream dependency** of your API, so by default (`mode: "gateway"`) only problems the end user can fix are passed through:
@@ -375,7 +377,7 @@ Standard JSON-RPC error codes are used where appropriate (`-32700` to `-32600`),
 | `mcpErrorFormatter(statusCode, message, details?)` | Function | Formats errors adhering to `http-error-kit` `IFormatter` | `IMcpErrorPayload` |
 | `mapStatusToMcpCode(statusCode)` | Function | Maps HTTP status codes to JSON-RPC-compatible codes | `number` |
 | `resolveErrorMeta(statusCode, code, headers?, details?, options?)` | Function | Generates structured diagnostic metadata | `IMcpErrorMeta` |
-| `fromMcpError(input, options?)` | Function | Converts an MCP failure into an HTTP error to throw from an API | `KitHttpError` |
+| `fromMcpError(input, options?)` | Function | Converts an MCP failure into an HTTP error to throw from an API; `http-error-kit` errors are returned unchanged | `KitHttpError \| KitGeneralError` |
 | `extractUpstreamError(input)` | Function | Normalizes any MCP failure into one shape (used by `fromMcpError`) | `IUpstreamMcpError` |
 | `MCP_CODE_TO_STATUS_MAP` | Constant | JSON-RPC / MCP code to HTTP status | `Record<number, number>` |
 | `CATEGORY_TO_STATUS_MAP` | Constant | Error category to HTTP status | `Record<McpErrorCategory, number>` |

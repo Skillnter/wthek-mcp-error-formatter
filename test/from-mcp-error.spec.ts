@@ -1,4 +1,5 @@
 import {
+  KitGeneralError,
   KitHttpError,
   KitHttpErrorConfig,
   NotFoundError,
@@ -36,7 +37,8 @@ const toolResult = (text: string, meta?: Record<string, unknown>) => ({
   isError: true,
 });
 
-const statusOf = (error: KitHttpError): number | undefined => error.statusCode;
+const statusOf = (error: KitHttpError | KitGeneralError): number | undefined =>
+  (error as KitHttpError).statusCode;
 
 describe("*** extractUpstreamError ***", () => {
   it("should read strings and unknown values", () => {
@@ -430,6 +432,31 @@ describe("*** fromMcpError ***", () => {
       });
       expect(error.message).toBe("Search failed (-32603)");
       expect(received?.message).toBe("Search index unavailable");
+    });
+  });
+
+  describe("already converted errors", () => {
+    it("should return a KitHttpError unchanged when converted twice", () => {
+      const once = fromMcpError(toolResult("[HTTP 404] User 7 not found", { category: "RESOURCE", code: -32004, status: 404 }));
+      expect(fromMcpError(once)).toBe(once);
+      expect(statusOf(fromMcpError(once))).toBe(404);
+    });
+
+    it("should keep the status when the result is thrown and caught in the same try block", () => {
+      const result = toMcpToolResult(new NotFoundError("User 7 not found"));
+      let converted: KitHttpError | KitGeneralError | undefined;
+      try {
+        throw fromMcpError(result);
+      } catch (err) {
+        converted = fromMcpError(err);
+      }
+      expect((converted as KitHttpError).statusCode).toBe(404);
+      expect(converted?.message).toBe("User 7 not found");
+    });
+
+    it("should pass the application's own http-error-kit errors through", () => {
+      const own = new NotFoundError("Order not found");
+      expect(fromMcpError(own)).toBe(own);
     });
   });
 
