@@ -1,4 +1,4 @@
-import type { IMcpContentItem } from "./mcp-content-item.interface";
+import type { IMcpTextContent } from "./mcp-content-item.interface";
 import type { IMcpResultMeta } from "./mcp-error-meta.interface";
 
 /**
@@ -8,7 +8,7 @@ import type { IMcpResultMeta } from "./mcp-error-meta.interface";
  */
 export interface IMcpToolResult {
   _meta?: IMcpResultMeta;
-  content: IMcpContentItem[];
+  content: IMcpTextContent[];
   isError: boolean;
   [key: string]: unknown;
 }

@@ -500,6 +500,9 @@ All core interfaces are exported for strict typing:
 ```typescript
 import type {
   IMcpContentItem,
+  IMcpTextContent,
+  IMcpImageContent,
+  IMcpEmbeddedResource,
   IMcpErrorMeta,
   IMcpErrorPayload,
   IMcpProtocolError,
@@ -518,15 +521,16 @@ import type {
 
 ## SDK Compatibility
 
-`IMcpToolResult` is **structurally compatible** with the official `@modelcontextprotocol/sdk` `CallToolResult` type:
+`IMcpToolResult` and `IMcpErrorPayload` are assignable to the official `@modelcontextprotocol/sdk` `CallToolResult` type, so a tool handler can return them without a cast:
 
 ```typescript
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { toMcpToolResult } from "@wthek/mcp-error-formatter";
 
-// IMcpToolResult is directly assignable to CallToolResult without casting
 const result: CallToolResult = toMcpToolResult(new Error("Database offline"));
 ```
+
+Their `content` holds text items (`IMcpTextContent`), so `result.content[0].text` is typed as a `string`. `IMcpContentItem` is the union of the item shapes the SDK accepts (`IMcpTextContent`, `IMcpImageContent`, `IMcpEmbeddedResource`), for typing your own results.
 
 You do not need to install `@modelcontextprotocol/sdk` to use `@wthek/mcp-error-formatter`. It produces compatible result shapes with zero SDK coupling.
 
@@ -540,15 +544,17 @@ You do not need to install `@modelcontextprotocol/sdk` to use `@wthek/mcp-error-
 
 ## Migrating from 1.x
 
-| 1.x                                                                                   | 2.0                                                               |
-| :------------------------------------------------------------------------------------ | :---------------------------------------------------------------- |
-| A plain `Error` kept its message (`[HTTP 500] db password=...`)                       | Masked: `[HTTP 500] Internal Server Error`                        |
-| `toMcpToolResult(undefined)` gave `[HTTP 500] undefined`                              | `[HTTP 500] Internal Server Error`                                |
-| `400` mapped to `-32600 INVALID_REQUEST`                                              | `-32602 INVALID_PARAMS`                                           |
-| `503` mapped to `-32008 TIMEOUT`, category `TIMEOUT`                                  | `-32603 INTERNAL_ERROR`, category `UNAVAILABLE` (still retryable) |
-| `fromMcpError` ignored `status` / `statusCode` on `Error`s, records and `data.status` | Used first, before the category and the JSON-RPC code             |
-| A kit error with an empty message gave an empty message                               | The status phrase (`"Internal Server Error"`, `"Not Found"`, ...) |
-| `http-error-kit` 1.x                                                                  | `http-error-kit` 2.0 (peer dependency)                            |
+| 1.x                                                                                   | 2.0                                                                |
+| :------------------------------------------------------------------------------------ | :----------------------------------------------------------------- |
+| A plain `Error` kept its message (`[HTTP 500] db password=...`)                       | Masked: `[HTTP 500] Internal Server Error`                         |
+| `toMcpToolResult(undefined)` gave `[HTTP 500] undefined`                              | `[HTTP 500] Internal Server Error`                                 |
+| `400` mapped to `-32600 INVALID_REQUEST`                                              | `-32602 INVALID_PARAMS`                                            |
+| `503` mapped to `-32008 TIMEOUT`, category `TIMEOUT`                                  | `-32603 INTERNAL_ERROR`, category `UNAVAILABLE` (still retryable)  |
+| `fromMcpError` ignored `status` / `statusCode` on `Error`s, records and `data.status` | Used first, before the category and the JSON-RPC code              |
+| A kit error with an empty message gave an empty message                               | The status phrase (`"Internal Server Error"`, `"Not Found"`, ...)  |
+| `IMcpToolResult` was not assignable to the SDK's `CallToolResult` without a cast      | Assignable; `content` is typed as text items (`IMcpTextContent[]`) |
+| `IMcpContentItem` allowed `{ type: "resource", text }`, which MCP rejects             | A union of the SDK's text, image and embedded-resource shapes      |
+| `http-error-kit` 1.x                                                                  | `http-error-kit` 2.0 (peer dependency)                             |
 
 If an agent or client of yours checks for `-32600` on bad arguments, or for `TIMEOUT` on `503`, update it to `-32602` and `UNAVAILABLE`.
 

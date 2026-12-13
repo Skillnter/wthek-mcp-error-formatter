@@ -107,6 +107,7 @@ Converts a failed MCP call (tool result with `isError`, SDK `McpError`, JSON-RPC
 - Unknown errors are masked (1.x copied any `Error` message into the result).
 - 400 maps to -32602 (was -32600); 503 maps to -32603 with category `UNAVAILABLE` (was -32008 `TIMEOUT`).
 - `fromMcpError` reads `status` / `statusCode` / `data.status` before the category and code.
+- `IMcpToolResult` and `IMcpErrorPayload` are assignable to the SDK's `CallToolResult` (no cast); their `content` is `IMcpTextContent[]`. `IMcpContentItem` is now the union `IMcpTextContent | IMcpImageContent | IMcpEmbeddedResource`.
 - Requires `http-error-kit` 2.x.
 
 ## Safety Rules for AI Agents
