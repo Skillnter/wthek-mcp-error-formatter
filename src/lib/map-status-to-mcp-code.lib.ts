@@ -1,8 +1,4 @@
-import {
-  ClassLimits,
-  MCP_ERROR_CODES,
-  STATUS_TO_MCP_MAP,
-} from "../constants";
+import { ClassLimits, MCP_ERROR_CODES, STATUS_TO_MCP_MAP } from "../constants";
 
 /**
  * Maps an HTTP status code to a corresponding standard MCP / JSON-RPC 2.0 error code.
@@ -39,4 +35,3 @@ export const mapStatusToMcpCode = (statusCode: number): number => {
 
   return MCP_ERROR_CODES.GENERIC_ERROR;
 };
-

@@ -43,13 +43,8 @@ const toGatewayStatus = (
 /**
  * Standard reason phrase for a status, or a generic message for non-standard codes.
  */
-const reasonPhrase = (status: number): string => {
-  try {
-    return getStatusDescription(status);
-  } catch {
-    return "Upstream request failed";
-  }
-};
+const reasonPhrase = (status: number): string =>
+  getStatusDescription(status) ?? "Upstream request failed";
 
 /**
  * Chooses the response message. A custom `message` wins; 4xx responses use the

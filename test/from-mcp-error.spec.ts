@@ -171,13 +171,13 @@ describe("*** extractUpstreamError ***", () => {
     ).toBe(404);
   });
 
-  it("should ignore metadata without a category and default to 502", () => {
+  it("should use the code of metadata without a category", () => {
     const upstream = extractUpstreamError(
       toolResult("Tool crashed", { code: -32603 }),
     );
     expect(upstream.meta).toBeUndefined();
-    expect(upstream.code).toBeUndefined();
-    expect(upstream.status).toBe(502);
+    expect(upstream.code).toBe(-32603);
+    expect(upstream.status).toBe(500);
   });
 
   it("should join text items, skip other content, and keep foreign text as-is", () => {
@@ -437,7 +437,13 @@ describe("*** fromMcpError ***", () => {
 
   describe("already converted errors", () => {
     it("should return a KitHttpError unchanged when converted twice", () => {
-      const once = fromMcpError(toolResult("[HTTP 404] User 7 not found", { category: "RESOURCE", code: -32004, status: 404 }));
+      const once = fromMcpError(
+        toolResult("[HTTP 404] User 7 not found", {
+          category: "RESOURCE",
+          code: -32004,
+          status: 404,
+        }),
+      );
       expect(fromMcpError(once)).toBe(once);
       expect(statusOf(fromMcpError(once))).toBe(404);
     });

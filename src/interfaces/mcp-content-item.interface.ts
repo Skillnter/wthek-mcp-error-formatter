@@ -8,4 +8,3 @@ export interface IMcpContentItem {
   text?: string;
   type: "image" | "resource" | "text";
 }
-

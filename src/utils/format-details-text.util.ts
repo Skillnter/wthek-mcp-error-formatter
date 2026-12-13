@@ -28,4 +28,3 @@ export const formatDetailsText = (details?: unknown): string => {
     return `\nDetails: ${String(details)}`;
   }
 };
-

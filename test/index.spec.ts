@@ -45,7 +45,7 @@ describe("*** Testing MCP_ERROR_CODES and Constants ***", () => {
 
 describe("*** Testing mapStatusToMcpCode ***", () => {
   it("should map specific HTTP status codes to corresponding MCP codes", () => {
-    expect(mapStatusToMcpCode(400)).toBe(MCP_ERROR_CODES.INVALID_REQUEST);
+    expect(mapStatusToMcpCode(400)).toBe(MCP_ERROR_CODES.INVALID_PARAMS);
     expect(mapStatusToMcpCode(401)).toBe(MCP_ERROR_CODES.UNAUTHORIZED);
     expect(mapStatusToMcpCode(403)).toBe(MCP_ERROR_CODES.FORBIDDEN);
     expect(mapStatusToMcpCode(404)).toBe(MCP_ERROR_CODES.NOT_FOUND);
@@ -57,7 +57,7 @@ describe("*** Testing mapStatusToMcpCode ***", () => {
     expect(mapStatusToMcpCode(500)).toBe(MCP_ERROR_CODES.INTERNAL_ERROR);
     expect(mapStatusToMcpCode(501)).toBe(MCP_ERROR_CODES.METHOD_NOT_FOUND);
     expect(mapStatusToMcpCode(502)).toBe(MCP_ERROR_CODES.INTERNAL_ERROR);
-    expect(mapStatusToMcpCode(503)).toBe(MCP_ERROR_CODES.TIMEOUT);
+    expect(mapStatusToMcpCode(503)).toBe(MCP_ERROR_CODES.INTERNAL_ERROR);
     expect(mapStatusToMcpCode(504)).toBe(MCP_ERROR_CODES.TIMEOUT);
   });
 
@@ -131,30 +131,34 @@ describe("*** Testing toMcpToolResult ***", () => {
     expect(result.content[0].text).not.toContain("Details");
   });
 
-  it("should convert standard Error instance", () => {
+  it("should mask a standard Error instance", () => {
     const error = new Error("Database connection dropped");
     const result = toMcpToolResult(error);
 
     expect(result.isError).toBe(true);
-    expect(result.content[0].text).toBe("[HTTP 500] Database connection dropped");
+    expect(result.content[0].text).toBe("[HTTP 500] Internal Server Error");
     expect(result._meta?.error.category).toBe("INTERNAL");
   });
 
-  it("should convert string error", () => {
+  it("should mask a string error", () => {
     const result = toMcpToolResult("Gateway timeout reached");
 
     expect(result.isError).toBe(true);
-    expect(result.content[0].text).toBe("[HTTP 500] Gateway timeout reached");
+    expect(result.content[0].text).toBe("[HTTP 500] Internal Server Error");
   });
 
-  it("should convert arbitrary unknown error object or primitive", () => {
+  it("should mask arbitrary unknown error objects and primitives", () => {
     const resultObj = toMcpToolResult({ code: "ERR_CUSTOM" });
     expect(resultObj.isError).toBe(true);
     expect(resultObj.content[0].text).toContain("[HTTP 500]");
 
     const resultNum = toMcpToolResult(42);
     expect(resultNum.isError).toBe(true);
-    expect(resultNum.content[0].text).toBe("[HTTP 500] 42");
+    expect(resultNum.content[0].text).toBe("[HTTP 500] Internal Server Error");
+
+    expect(toMcpToolResult(undefined).content[0].text).toBe(
+      "[HTTP 500] Internal Server Error",
+    );
   });
 
   it("should safely handle circular details object in formatDetailsText", () => {
@@ -178,8 +182,10 @@ describe("*** Testing toMcpToolResult ***", () => {
   });
 
   it("should extract retryAfter from error headers", () => {
-    const error = new KitHttpError(429, "Too Many Requests")
-      .setHeader("retry-after", "60");
+    const error = new KitHttpError(429, "Too Many Requests").setHeader(
+      "retry-after",
+      "60",
+    );
     const result = toMcpToolResult(error);
 
     expect(result._meta?.error.category).toBe("RATE_LIMIT");
@@ -188,18 +194,25 @@ describe("*** Testing toMcpToolResult ***", () => {
   });
 
   it("should handle non-numeric retry-after header value", () => {
-    const error = new KitHttpError(503, "Service Unavailable")
-      .setHeader("Retry-After", "Wed, 21 Oct 2026 07:28:00 GMT");
+    const error = new KitHttpError(503, "Service Unavailable").setHeader(
+      "Retry-After",
+      "Wed, 21 Oct 2026 07:28:00 GMT",
+    );
     const result = toMcpToolResult(error);
 
-    expect(result._meta?.error.category).toBe("TIMEOUT");
+    expect(result._meta?.error.category).toBe("UNAVAILABLE");
+    expect(result._meta?.error.code).toBe(MCP_ERROR_CODES.INTERNAL_ERROR);
     expect(result._meta?.error.retryable).toBe(true);
-    expect(result._meta?.error.retryAfter).toBe("Wed, 21 Oct 2026 07:28:00 GMT");
+    expect(result._meta?.error.retryAfter).toBe(
+      "Wed, 21 Oct 2026 07:28:00 GMT",
+    );
   });
 
   it("should handle headers without retry-after", () => {
-    const error = new KitHttpError(500, "Internal Server Error")
-      .setHeader("Content-Type", "application/json");
+    const error = new KitHttpError(500, "Internal Server Error").setHeader(
+      "Content-Type",
+      "application/json",
+    );
     const result = toMcpToolResult(error);
 
     expect(result._meta?.error.retryAfter).toBeUndefined();
@@ -215,7 +228,9 @@ describe("*** Testing toMcpToolResult ***", () => {
     });
 
     expect(result._meta?.error.category).toBe("VALIDATION");
-    expect(result._meta?.error.recoveryHint).toBe("Please provide a valid email format.");
+    expect(result._meta?.error.recoveryHint).toBe(
+      "Please provide a valid email format.",
+    );
     expect(result._meta?.error.retryable).toBe(true);
     expect(result._meta?.error.retryAfter).toBe(5);
   });
@@ -234,10 +249,12 @@ describe("*** Testing toMcpToolResult ***", () => {
 
 describe("*** Testing toMcpProtocolError ***", () => {
   it("should convert KitHttpError to JSON-RPC protocol error with data", () => {
-    const error = new BadRequestError("Invalid parameter", { param: "username" });
+    const error = new BadRequestError("Invalid parameter", {
+      param: "username",
+    });
     const rpcError = toMcpProtocolError(error);
 
-    expect(rpcError.code).toBe(MCP_ERROR_CODES.INVALID_REQUEST);
+    expect(rpcError.code).toBe(MCP_ERROR_CODES.INVALID_PARAMS);
     expect(rpcError.message).toBe("Invalid parameter");
     expect(rpcError.data).toEqual({ param: "username" });
   });
@@ -251,12 +268,13 @@ describe("*** Testing toMcpProtocolError ***", () => {
     expect(rpcError.data).toBeUndefined();
   });
 
-  it("should convert standard Error to internal error", () => {
+  it("should mask a standard Error as an internal error", () => {
     const error = new Error("Disk full");
     const rpcError = toMcpProtocolError(error);
 
     expect(rpcError.code).toBe(MCP_ERROR_CODES.INTERNAL_ERROR);
-    expect(rpcError.message).toBe("Disk full");
+    expect(rpcError.message).toBe("Internal Server Error");
+    expect(rpcError.data).toBeUndefined();
   });
 });
 
@@ -270,7 +288,7 @@ describe("*** Testing resolveErrorMeta ***", () => {
     expect(resolveErrorMeta(422, -32602).category).toBe("VALIDATION");
     expect(resolveErrorMeta(429, -32029).category).toBe("RATE_LIMIT");
     expect(resolveErrorMeta(500, -32603).category).toBe("INTERNAL");
-    expect(resolveErrorMeta(503, -32008).category).toBe("TIMEOUT");
+    expect(resolveErrorMeta(503, -32603).category).toBe("UNAVAILABLE");
     expect(resolveErrorMeta(504, -32008).category).toBe("TIMEOUT");
   });
 
@@ -320,8 +338,9 @@ describe("*** Testing mcpErrorFormatter and KitMcpErrorFormatter ***", () => {
   });
 
   it("should integrate with KitHttpError instance setFormatter", () => {
-    const error = new KitHttpError(401, "Token expired", { expiredAt: 123456 })
-      .setFormatter(mcpErrorFormatter);
+    const error = new KitHttpError(401, "Token expired", {
+      expiredAt: 123456,
+    }).setFormatter(mcpErrorFormatter);
 
     const json = error.toJSON() as any;
     expect(json.isError).toBe(true);

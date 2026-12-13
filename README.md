@@ -9,10 +9,11 @@ Built specifically for MCP servers and AI tool pipelines already using or adopti
 > 💡 **Extend your existing error-handling architecture into MCP.** If you already use `http-error-kit` across Express, Fastify, Hono, NestJS, or serverless backends, `@wthek/mcp-error-formatter` allows you to reuse the exact same error classes (`NotFoundError`, `BadRequestError`, etc.) in your MCP tool handlers without building a custom error-formatting layer.
 
 <!-- Package, Size & License -->
+
 [![npm version](https://img.shields.io/npm/v/%40wthek%2Fmcp-error-formatter?color=brightgreen)](https://www.npmjs.com/package/@wthek/mcp-error-formatter)
 ![npm](https://img.shields.io/npm/dy/%40wthek%2Fmcp-error-formatter)
 [![Bundle Size](https://img.shields.io/bundlejs/size/%40wthek%2Fmcp-error-formatter)](https://bundlejs.com/?q=%40wthek%2Fmcp-error-formatter)
-[![Dependencies](https://img.shields.io/badge/dependencies-2-brightgreen.svg)](https://www.npmjs.com/package/@wthek/mcp-error-formatter)
+[![Dependencies](https://img.shields.io/badge/dependencies-1-brightgreen.svg)](https://www.npmjs.com/package/@wthek/mcp-error-formatter)
 [![GitHub license](https://img.shields.io/github/license/skillnter/wthek-mcp-error-formatter?color=brightgreen)](LICENSE)<!-- Package, Size & License --><!-- CI, Quality & Security -->
 ![GitHub Workflow Status](https://img.shields.io/github/actions/workflow/status/skillnter/wthek-mcp-error-formatter/main.yml)
 [![Codacy Badge](https://app.codacy.com/project/badge/Coverage/96d64167e7044dc89decad6eb4b1f91d)](https://app.codacy.com/gh/Skillnter/wthek-mcp-error-formatter/dashboard?utm_source=gh&utm_medium=referral&utm_content=&utm_campaign=Badge_coverage)
@@ -21,7 +22,9 @@ Built specifically for MCP servers and AI tool pipelines already using or adopti
 [![Known Vulnerabilities](https://snyk.io/test/npm/@wthek/mcp-error-formatter/badge.svg)](https://snyk.io/test/npm/@wthek/mcp-error-formatter)
 [![GitHub Issues](https://img.shields.io/github/issues/Skillnter/wthek-mcp-error-formatter)](https://github.com/Skillnter/wthek-mcp-error-formatter/issues)<!-- CI, Quality & Security -->
 ---
+
 <!-- Runtimes & Compatibility -->
+
 ![Node.js](https://img.shields.io/badge/Node.js-339933?logo=nodedotjs&logoColor=white)
 ![Bun](https://img.shields.io/badge/Bun-000000?logo=bun&logoColor=white)
 ![Deno](https://img.shields.io/badge/Deno-000000?logo=deno&logoColor=white)
@@ -76,6 +79,7 @@ Built specifically for MCP servers and AI tool pipelines already using or adopti
   - [Exported TypeScript Interfaces](#exported-typescript-interfaces)
 - [SDK Compatibility](#sdk-compatibility)
 - [Architecture Diagram](#architecture-diagram)
+- [Migrating from 1.x](#migrating-from-1x)
 - [Security Considerations](#security-considerations)
 - [Explore More WTHek Extensions](#explore-more-wthek-extensions)
 - [People](#people)
@@ -100,7 +104,7 @@ import { toMcpToolResult } from "@wthek/mcp-error-formatter";
 
 try {
   throw new NotFoundError("User not found", {
-    userId: 123
+    userId: 123,
   });
 } catch (error: unknown) {
   const result = toMcpToolResult(error);
@@ -166,7 +170,7 @@ server.tool(
     } catch (err: unknown) {
       return toMcpToolResult(err);
     }
-  }
+  },
 );
 ```
 
@@ -175,11 +179,11 @@ server.tool(
 ```typescript
 toMcpToolResult(err, {
   includeStatusCode: false, // Omit "[HTTP 404]" prefix from text
-  includeDetails: true,    // Include structured issue details in text
-  includeMeta: true,       // Attach _meta.error structured diagnostics (default: true)
+  includeDetails: true, // Include structured issue details in text
+  includeMeta: true, // Attach _meta.error structured diagnostics (default: true)
   recoveryHint: "Check account permissions before retrying.", // Custom agent guidance
-  retryable: false,        // Explicit retryability override
-  retryAfter: 30,          // Retry delay in seconds (also extracted automatically from Retry-After headers)
+  retryable: false, // Explicit retryability override
+  retryAfter: 30, // Retry delay in seconds (also extracted automatically from Retry-After headers)
 });
 ```
 
@@ -198,11 +202,26 @@ const rpcError = toMcpProtocolError(error);
 
 console.log(rpcError);
 // {
-//   code: -32600,
+//   code: -32602,
 //   message: "Invalid payload",
 //   data: { field: "email" }
 // }
 ```
+
+#### Unknown errors are masked
+
+`toMcpToolResult` and `toMcpProtocolError` use the same rules as every `@wthek` adapter, so nothing internal reaches the agent by accident:
+
+- An `http-error-kit` error keeps its status, message, details and headers (such as `Retry-After`).
+- Any other error with a `4xx` `status` or `statusCode` and `expose: true` (for example from `http-errors`) keeps its status and message.
+- Everything else (a plain `Error`, a string, a database driver error) becomes `500` with the message `"Internal Server Error"`. Its real message is never copied into the result.
+
+```typescript
+toMcpProtocolError(new Error("connect ECONNREFUSED 10.0.0.5:5432"));
+// { code: -32603, message: "Internal Server Error" }
+```
+
+Log the original error yourself before returning the result if you need it.
 
 ---
 
@@ -259,7 +278,8 @@ AI coding agents use the `_meta.error` payload to determine whether to self-corr
 ```
 
 #### Diagnostic Fields:
-- **`category`**: Semantic error classification (`VALIDATION`, `AUTHENTICATION`, `AUTHORIZATION`, `RESOURCE`, `CONFLICT`, `RATE_LIMIT`, `TIMEOUT`, `INTERNAL`, `GENERIC`).
+
+- **`category`**: Semantic error classification (`VALIDATION`, `AUTHENTICATION`, `AUTHORIZATION`, `RESOURCE`, `CONFLICT`, `RATE_LIMIT`, `TIMEOUT`, `UNAVAILABLE`, `INTERNAL`, `GENERIC`).
 - **`code`**: Numeric JSON-RPC / MCP error code.
 - **`recoveryHint`**: Human- and agent-readable suggestion for resolving the error.
 - **`retryable`**: Boolean flag indicating whether repeating the operation without code changes could succeed (e.g. `408`, `429`, `502`, `503`, `504` are `true`).
@@ -277,7 +297,10 @@ import { fromMcpError } from "@wthek/mcp-error-formatter";
 
 app.get("/users/:id", async (req, res) => {
   try {
-    const result = await mcpClient.callTool({ name: "get_user", arguments: { id: req.params.id } });
+    const result = await mcpClient.callTool({
+      name: "get_user",
+      arguments: { id: req.params.id },
+    });
     if (result.isError) {
       throw fromMcpError(result);
     }
@@ -296,18 +319,22 @@ An `http-error-kit` error (for example your own `NotFoundError`, or the result o
 
 The MCP server is an **upstream dependency** of your API, so by default (`mode: "gateway"`) only problems the end user can fix are passed through:
 
-| Upstream failure | Response | Why |
-| :--- | :--- | :--- |
-| Invalid input (`400`, `422`), not found (`404`, `410`), conflict (`409`) | Same status, upstream message | The client can fix it |
-| Rate limited (`429`), unavailable (`503`) | `503` + `Retry-After` when known | Temporary; your API's quota, not the user's |
-| Timeout (`408`, `504`, network timeouts) | `504` | Upstream too slow |
-| Everything else (auth, `5xx`, unknown tool, unreachable) | `502` | Upstream failure, not the user's fault |
+| Upstream failure                                                         | Response                         | Why                                         |
+| :----------------------------------------------------------------------- | :------------------------------- | :------------------------------------------ |
+| Invalid input (`400`, `422`), not found (`404`, `410`), conflict (`409`) | Same status, upstream message    | The client can fix it                       |
+| Rate limited (`429`), unavailable (`503`)                                | `503` + `Retry-After` when known | Temporary; your API's quota, not the user's |
+| Timeout (`408`, `504`, network timeouts)                                 | `504`                            | Upstream too slow                           |
+| Everything else (auth, `5xx`, unknown tool, unreachable)                 | `502`                            | Upstream failure, not the user's fault      |
 
-The upstream status is resolved from `_meta.error.status` (exact, when the upstream uses this package), then `_meta.error.category`, then the JSON-RPC code.
+The upstream status is resolved in this order:
+
+1. An explicit status: `_meta.error.status` (set by this package), a `[HTTP nnn]` prefix in the tool result text (set by this package), `data.status` on a JSON-RPC error, or `status` / `statusCode` on the value or `Error` you pass in.
+2. `_meta.error.category`.
+3. The JSON-RPC code.
 
 ```typescript
 fromMcpError(err, { passthroughStatuses: [400, 404, 422, 401] }); // choose what passes through
-fromMcpError(err, { mode: "passthrough" });                        // keep the upstream status as-is
+fromMcpError(err, { mode: "passthrough" }); // keep the upstream status as-is
 ```
 
 #### Choosing the message
@@ -315,9 +342,9 @@ fromMcpError(err, { mode: "passthrough" });                        // keep the u
 For `5xx` responses the message is generic by default (`"Upstream service failed"`), so upstream internals never reach your clients. You decide when the upstream message is safe to show:
 
 ```typescript
-fromMcpError(err, { exposeUpstreamMessage: true });                        // show the upstream message
-fromMcpError(err, { message: "Search is unavailable" });                   // fixed message
-fromMcpError(err, { message: (up) => `Search failed: ${up.message}` });    // build your own
+fromMcpError(err, { exposeUpstreamMessage: true }); // show the upstream message
+fromMcpError(err, { message: "Search is unavailable" }); // fixed message
+fromMcpError(err, { message: (up) => `Search failed: ${up.message}` }); // build your own
 ```
 
 #### Works with your `http-error-kit` formatter
@@ -344,25 +371,27 @@ The formatter maps HTTP status codes to JSON-RPC-compatible numeric error codes 
 
 Standard JSON-RPC error codes are used where appropriate (`-32700` to `-32600`), while additional application-specific codes use the reserved server error range (`-32000` to `-32099`):
 
-| HTTP Status Code | MCP Error Code | Meaning | Standard / Specification |
-| :--- | :--- | :--- | :--- |
-| `400 Bad Request` | `-32600` | `INVALID_REQUEST` | Standard JSON-RPC 2.0 |
-| `401 Unauthorized` | `-32001` | `UNAUTHORIZED` | Reserved Application Range |
-| `403 Forbidden` | `-32003` | `FORBIDDEN` | Reserved Application Range |
-| `404 Not Found` | `-32004` | `NOT_FOUND` | Reserved Application Range |
-| `405 Method Not Allowed` | `-32601` | `METHOD_NOT_FOUND` | Standard JSON-RPC 2.0 |
-| `408 Request Timeout` | `-32008` | `TIMEOUT` | Reserved Application Range |
-| `409 Conflict` | `-32009` | `CONFLICT` | Reserved Application Range |
-| `422 Unprocessable Content` | `-32602` | `INVALID_PARAMS` | Standard JSON-RPC 2.0 |
-| `429 Too Many Requests` | `-32029` | `TOO_MANY_REQUESTS` | Reserved Application Range |
-| `500 Internal Server Error` | `-32603` | `INTERNAL_ERROR` | Standard JSON-RPC 2.0 |
-| `501 Not Implemented` | `-32601` | `METHOD_NOT_FOUND` | Standard JSON-RPC 2.0 |
-| `502 Bad Gateway` | `-32603` | `INTERNAL_ERROR` | Standard JSON-RPC 2.0 |
-| `503 Service Unavailable` | `-32008` | `TIMEOUT` | Reserved Application Range |
-| `504 Gateway Timeout` | `-32008` | `TIMEOUT` | Reserved Application Range |
-| `Unlisted 4xx` | `-32602` | `INVALID_PARAMS` | Standard JSON-RPC 2.0 Fallback |
-| `Unlisted 5xx` | `-32603` | `INTERNAL_ERROR` | Standard JSON-RPC 2.0 Fallback |
-| `All other codes` | `-32000` | `GENERIC_ERROR` | Reserved Application Range |
+| HTTP Status Code            | MCP Error Code | Meaning             | Standard / Specification       |
+| :-------------------------- | :------------- | :------------------ | :----------------------------- |
+| `400 Bad Request`           | `-32602`       | `INVALID_PARAMS`    | Standard JSON-RPC 2.0          |
+| `401 Unauthorized`          | `-32001`       | `UNAUTHORIZED`      | Reserved Application Range     |
+| `403 Forbidden`             | `-32003`       | `FORBIDDEN`         | Reserved Application Range     |
+| `404 Not Found`             | `-32004`       | `NOT_FOUND`         | Reserved Application Range     |
+| `405 Method Not Allowed`    | `-32601`       | `METHOD_NOT_FOUND`  | Standard JSON-RPC 2.0          |
+| `408 Request Timeout`       | `-32008`       | `TIMEOUT`           | Reserved Application Range     |
+| `409 Conflict`              | `-32009`       | `CONFLICT`          | Reserved Application Range     |
+| `422 Unprocessable Content` | `-32602`       | `INVALID_PARAMS`    | Standard JSON-RPC 2.0          |
+| `429 Too Many Requests`     | `-32029`       | `TOO_MANY_REQUESTS` | Reserved Application Range     |
+| `500 Internal Server Error` | `-32603`       | `INTERNAL_ERROR`    | Standard JSON-RPC 2.0          |
+| `501 Not Implemented`       | `-32601`       | `METHOD_NOT_FOUND`  | Standard JSON-RPC 2.0          |
+| `502 Bad Gateway`           | `-32603`       | `INTERNAL_ERROR`    | Standard JSON-RPC 2.0          |
+| `503 Service Unavailable`   | `-32603`       | `INTERNAL_ERROR`    | Standard JSON-RPC 2.0          |
+| `504 Gateway Timeout`       | `-32008`       | `TIMEOUT`           | Reserved Application Range     |
+| `Unlisted 4xx`              | `-32602`       | `INVALID_PARAMS`    | Standard JSON-RPC 2.0 Fallback |
+| `Unlisted 5xx`              | `-32603`       | `INTERNAL_ERROR`    | Standard JSON-RPC 2.0 Fallback |
+| `All other codes`           | `-32000`       | `GENERIC_ERROR`     | Reserved Application Range     |
+
+`-32600 INVALID_REQUEST` is kept for requests that are not valid JSON-RPC, so a `400` from your tool code (bad arguments) maps to `-32602 INVALID_PARAMS`. A `503` keeps its own `_meta.error.category` of `UNAVAILABLE` (retryable), so agents can still tell it apart from a timeout.
 
 ---
 
@@ -370,20 +399,20 @@ Standard JSON-RPC error codes are used where appropriate (`-32700` to `-32600`),
 
 ### API Overview
 
-| Export | Kind | Description | Returns |
-| :--- | :--- | :--- | :--- |
-| `toMcpToolResult(error, options?)` | Function | Converts any error into an MCP `CallToolResult` | `IMcpToolResult` |
-| `toMcpProtocolError(error)` | Function | Converts any error into a JSON-RPC 2.0 protocol error | `IMcpProtocolError` |
-| `mcpErrorFormatter(statusCode, message, details?)` | Function | Formats errors adhering to `http-error-kit` `IFormatter` | `IMcpErrorPayload` |
-| `mapStatusToMcpCode(statusCode)` | Function | Maps HTTP status codes to JSON-RPC-compatible codes | `number` |
-| `resolveErrorMeta(statusCode, code, headers?, details?, options?)` | Function | Generates structured diagnostic metadata | `IMcpErrorMeta` |
-| `fromMcpError(input, options?)` | Function | Converts an MCP failure into an HTTP error to throw from an API; `http-error-kit` errors are returned unchanged | `KitHttpError \| KitGeneralError` |
-| `extractUpstreamError(input)` | Function | Normalizes any MCP failure into one shape (used by `fromMcpError`) | `IUpstreamMcpError` |
-| `MCP_CODE_TO_STATUS_MAP` | Constant | JSON-RPC / MCP code to HTTP status | `Record<number, number>` |
-| `CATEGORY_TO_STATUS_MAP` | Constant | Error category to HTTP status | `Record<McpErrorCategory, number>` |
-| `DEFAULT_PASSTHROUGH_STATUSES` | Constant | Statuses passed through in gateway mode by default | `number[]` |
-| `MCP_ERROR_CODES` | Constant | Predefined JSON-RPC and MCP error code constants | `object` |
-| `KitMcpErrorFormatter` | Alias | Alias for `mcpErrorFormatter` adhering to Kit naming | `function` |
+| Export                                                             | Kind     | Description                                                                                                     | Returns                            |
+| :----------------------------------------------------------------- | :------- | :-------------------------------------------------------------------------------------------------------------- | :--------------------------------- |
+| `toMcpToolResult(error, options?)`                                 | Function | Converts any error into an MCP `CallToolResult`                                                                 | `IMcpToolResult`                   |
+| `toMcpProtocolError(error)`                                        | Function | Converts any error into a JSON-RPC 2.0 protocol error                                                           | `IMcpProtocolError`                |
+| `mcpErrorFormatter(statusCode, message, details?)`                 | Function | Formats errors adhering to `http-error-kit` `IFormatter`                                                        | `IMcpErrorPayload`                 |
+| `mapStatusToMcpCode(statusCode)`                                   | Function | Maps HTTP status codes to JSON-RPC-compatible codes                                                             | `number`                           |
+| `resolveErrorMeta(statusCode, code, headers?, details?, options?)` | Function | Generates structured diagnostic metadata                                                                        | `IMcpErrorMeta`                    |
+| `fromMcpError(input, options?)`                                    | Function | Converts an MCP failure into an HTTP error to throw from an API; `http-error-kit` errors are returned unchanged | `KitHttpError \| KitGeneralError`  |
+| `extractUpstreamError(input)`                                      | Function | Normalizes any MCP failure into one shape (used by `fromMcpError`)                                              | `IUpstreamMcpError`                |
+| `MCP_CODE_TO_STATUS_MAP`                                           | Constant | JSON-RPC / MCP code to HTTP status                                                                              | `Record<number, number>`           |
+| `CATEGORY_TO_STATUS_MAP`                                           | Constant | Error category to HTTP status                                                                                   | `Record<McpErrorCategory, number>` |
+| `DEFAULT_PASSTHROUGH_STATUSES`                                     | Constant | Statuses passed through in gateway mode by default                                                              | `number[]`                         |
+| `MCP_ERROR_CODES`                                                  | Constant | Predefined JSON-RPC and MCP error code constants                                                                | `object`                           |
+| `KitMcpErrorFormatter`                                             | Alias    | Alias for `mcpErrorFormatter` adhering to Kit naming                                                            | `function`                         |
 
 ---
 
@@ -391,17 +420,19 @@ Standard JSON-RPC error codes are used where appropriate (`-32700` to `-32600`),
 
 Converts any error (e.g. `KitHttpError`, `KitGeneralError`, standard `Error`, string, or unknown) into a standard MCP tool call result.
 
-* **Parameters:**
-  * `error` (`unknown`): The caught error instance or value.
-  * `options` (`IMcpToolResultOptions`, optional):
-    * `includeStatusCode?: boolean` (default: `true`) — Prefix message with `[HTTP 404]`.
-    * `includeDetails?: boolean` (default: `true`) — Append formatted error details.
-    * `includeMeta?: boolean` (default: `true`) — Attach structured `_meta.error` diagnostics.
-    * `category?: McpErrorCategory` — Explicit category override.
-    * `recoveryHint?: string` — Explicit recovery guidance for the AI agent.
-    * `retryable?: boolean` — Explicit retryable flag.
-    * `retryAfter?: number | string` — Delay before retrying.
-* **Returns:** `IMcpToolResult`
+- **Parameters:**
+  - `error` (`unknown`): The caught error instance or value.
+  - `options` (`IMcpToolResultOptions`, optional):
+    - `includeStatusCode?: boolean` (default: `true`) — Prefix message with `[HTTP 404]`.
+    - `includeDetails?: boolean` (default: `true`) — Append formatted error details.
+    - `includeMeta?: boolean` (default: `true`) — Attach structured `_meta.error` diagnostics.
+    - `category?: McpErrorCategory` — Explicit category override.
+    - `recoveryHint?: string` — Explicit recovery guidance for the AI agent.
+    - `retryable?: boolean` — Explicit retryable flag.
+    - `retryAfter?: number | string` — Delay before retrying.
+- **Returns:** `IMcpToolResult`
+
+Errors that are not `http-error-kit` errors are masked as described in [Unknown errors are masked](#unknown-errors-are-masked).
 
 ---
 
@@ -409,9 +440,11 @@ Converts any error (e.g. `KitHttpError`, `KitGeneralError`, standard `Error`, st
 
 Converts any error into a JSON-RPC 2.0 error object.
 
-* **Parameters:**
-  * `error` (`unknown`): The caught error.
-* **Returns:** `IMcpProtocolError` (`{ code: number, message: string, data?: unknown }`)
+- **Parameters:**
+  - `error` (`unknown`): The caught error.
+- **Returns:** `IMcpProtocolError` (`{ code: number, message: string, data?: unknown }`)
+
+Errors that are not `http-error-kit` errors are masked as described in [Unknown errors are masked](#unknown-errors-are-masked).
 
 ---
 
@@ -419,11 +452,11 @@ Converts any error into a JSON-RPC 2.0 error object.
 
 Pluggable formatter conforming to the `http-error-kit` `IFormatter` interface.
 
-* **Parameters:**
-  * `statusCode` (`number`): The HTTP status code.
-  * `message` (`string`): The error message.
-  * `details` (`unknown`, optional): Additional error details.
-* **Returns:** `IMcpErrorPayload`
+- **Parameters:**
+  - `statusCode` (`number`): The HTTP status code.
+  - `message` (`string`): The error message.
+  - `details` (`unknown`, optional): Additional error details.
+- **Returns:** `IMcpErrorPayload`
 
 ---
 
@@ -431,9 +464,9 @@ Pluggable formatter conforming to the `http-error-kit` `IFormatter` interface.
 
 Maps a numeric HTTP status code to its corresponding JSON-RPC / MCP error code.
 
-* **Parameters:**
-  * `statusCode` (`number`): HTTP status code.
-* **Returns:** `number`
+- **Parameters:**
+  - `statusCode` (`number`): HTTP status code.
+- **Returns:** `number`
 
 ---
 
@@ -501,7 +534,23 @@ You do not need to install `@modelcontextprotocol/sdk` to use `@wthek/mcp-error-
 
 ## Architecture Diagram
 
-[![](https://mermaid.ink/img/pako:eNptU11v2jAU_StXliqBlEAhUEoeptFQPrp1oMLTlmnyEkOsOnbkOKUU-O-7dsrYpPISX-ucc8-51xxIolJGQhLLjVC7JKPawHocS8Df6EdMRkUheEINVxLasGL6hScsJj_B9z_BHQLutVYaFklS6TKOZeMLNzNjivq6DedvJZ-l2skmUmvxO6cQocLnncnYcztPCp9ZtL9ROqfGMO3ANfzqCtaZZgy4NGyra0MFNdmO7ssaElnFY0zWSgmYUZkKpsHofRvtJ1lMjjDGbkY9JoWFPLGyEqZxcXTmL7UyKkGNNjwtI_hK99bJEe7P7DPAZftAYCrUbyoAJwGTS5QjTFAAUzra5OOMtSkut7CoTFEZWGW0YO8Bx25kU1SJqBCXDHbsicK5SOMBL52-B79yZujF3L0jz5D8sFp8822ybuu63k8tkDIPclaWdIuHlP5LnjjyHMn4AjgV_I2l76td0r1QNLUSL5yC22DLKNuk0Wz-n27CJc4lUrKsckzurqdO-gGlH6MlRIJjCpz8aA6jLR6tbiRoZc1F-MRsspE0HJ_ACzf7i8VZrVMX83NBPLLVPCWh0RXzCHbNqS3JwQJxnxnL8TmHeNQsrV79lOpnH3eLQ8H_xAn5BZXflcrPElpV24yEGypKrKoCB8XGnKKf_O-tZjJlOlKVNCTsBk6DhAfyitVNrzUMbvvDQa83DHo3PY_sSdjrtIJO56YbDIb9YdDtByePvLmm163bQf_0B_qIJ-A?type=png)](https://mermaid.live/edit#pako:eNptkl9v2jAUxb_KlaVKICVQIECTh2k0lD_tOlDhacs0vMQQC8eOHAdKge--m6SMTmpeYlv3_HzO9T2SUEWMeGS1WiVMJ5RHgVwLtQ9jqg0sh4EE_AY_AzJIU8FDariS0IQF0zsesoD8Atv-AvdY8KC10jALw1xnQSBrT9xMjEmr4yZc_rncSrWXdZRW8PuS4CPh697EbNtMwtRmRbW9VmjJGKbL4qr85gaWsWYMuDRsoytDKTXxnh6yqsQviKeALJUSMKEyEkyD0Ycm2g_jgJxgiLcZ9RymRckLy3JhaldHF_1cK6NCZDThZe7DN3oonJzg4aK-FJTZPgGMhfpDBWAnYHSNcoIRAjBlKRt9nrEyxeUGZrlJcwOLmKbsPeCwbNkYKT4V4pqhaHuosC_SWMCzkm_B74QZejX3UIonKH5czL7bRbJ247Z6nwoQMQsSlmV0g4uIfhSPSvEUxTgBnAr-xqL3p53Tg1A0KhA7TqF8wYZRxSW1ev3_dCMusS--klmOY1cdj0v0I6Kf_Tn4gmMK7PxgCoMNLguuL2hemPNxxIpkA2k4jsCOm8PV4qTiVJvpZUMsstE8Ip7RObPI-7Dj5B-LQnzPmCU4zh4uNYvyVzuiemvj22JTSCDPqE-p_KFUckFolW9i4q2pyHCXp9goNuQU_ST_TjWTEdO-yqUhXsstGcQ7klfitXtOw-3cdd2-47gdp-dY5EA8p9XotFq9dqfvdt1Ou9s5W-StvPS2cdd33I_f-S_tcS7I)
+[![mcp-error-formatter architecture: errors out of an MCP server through toMcpToolResult, toMcpProtocolError or mcpErrorFormatter, and errors into an API through fromMcpError](https://mermaid.ink/img/pako:eNqFlN9P4kAQx_-VSZ80oWA8fTEXc6SIoKJEeLrr5TK0C92w3W22u2BP_N9vdtuCGM31AbrtzGd-faevQaJSFlxBsBRqm2SoDcwHsQS6SrtYaSwyeLIGfsXBjdZKl6CsuYJKWQ2TaAol0xum4-B37eOufmsLXAKCUUoAHTKUqWD6-0L3rk_uuRkZU9RmPWj_rVxLtZWnxIMwvIaIUD-2JmPrXp4UIXNm4VLpHI35EDVyDrs4mLtwTSwwuuolaJIsDnYwIJhRk6RwJs-stMKcnH7KmGplVEKcHjxPIxBYuWA7uGkJrYHP-wvIrVALFLDmBt5lvIMhQagY7zr8tJSBr_2W7CIU4pBt3bpEScOk6QAvPaMDf3JmsOubc5zKjQeNCHQ3e3oMXS3n3TPwli0sZR3IWVniim5SNHiMGHrEmBAzpjkK_pelNQAKrITCtAZtONaPu0a5YCenBw6TaSzr21uPuyOcE08iOFVCXe6PgeLLpsJIoHVpRVaXrr6-NJyUuOGmOkBHNak-jNvDB-WO5Tvhctnotj8dQ0Kd5XLlNHxU7z3ZD5ELqtJnSGZ1Uk23QftRdGDSjLDjX-_7y-qRGJ4zWpS9kB8Iu9Qqb70-aObBG03IKKOtaHTulHMY1cXLC3W8LCkxk2llV1kdeUnJWkoKsITLs3Nq5uXZN_97cRRi4kM87hcKcp7SjmxRM88ZzefTZrBEK5Qs2RcD7Hp5a5YwvqFsFhWgdD114r7fD-c_VkEHgpyR-nnqvj6vzo-WK2M5hb0C55nalzBFvQ5p0RRtSCzfnBdao2aVTMjKaEsyCWxBumUDjjT0_PC4QPlTqXcPfNfouERRuvNK--Du7ds_uSmSzg?type=png)](https://mermaid.live/edit#pako:eNqFlN9P4kAQx_-VSZ80oWA8fTEXc6SIoKJEeLrr5TK0C92w3W22u2BP_N9vdtuCGM31AbrtzGd-faevQaJSFlxBsBRqm2SoDcwHsQS6SrtYaSwyeLIGfsXBjdZKl6CsuYJKWQ2TaAol0xum4-B37eOufmsLXAKCUUoAHTKUqWD6-0L3rk_uuRkZU9RmPWj_rVxLtZWnxIMwvIaIUD-2JmPrXp4UIXNm4VLpHI35EDVyDrs4mLtwTSwwuuolaJIsDnYwIJhRk6RwJs-stMKcnH7KmGplVEKcHjxPIxBYuWA7uGkJrYHP-wvIrVALFLDmBt5lvIMhQagY7zr8tJSBr_2W7CIU4pBt3bpEScOk6QAvPaMDf3JmsOubc5zKjQeNCHQ3e3oMXS3n3TPwli0sZR3IWVniim5SNHiMGHrEmBAzpjkK_pelNQAKrITCtAZtONaPu0a5YCenBw6TaSzr21uPuyOcE08iOFVCXe6PgeLLpsJIoHVpRVaXrr6-NJyUuOGmOkBHNak-jNvDB-WO5Tvhctnotj8dQ0Kd5XLlNHxU7z3ZD5ELqtJnSGZ1Uk23QftRdGDSjLDjX-_7y-qRGJ4zWpS9kB8Iu9Qqb70-aObBG03IKKOtaHTulHMY1cXLC3W8LCkxk2llV1kdeUnJWkoKsITLs3Nq5uXZN_97cRRi4kM87hcKcp7SjmxRM88ZzefTZrBEK5Qs2RcD7Hp5a5YwvqFsFhWgdD114r7fD-c_VkEHgpyR-nnqvj6vzo-WK2M5hb0C55nalzBFvQ5p0RRtSCzfnBdao2aVTMjKaEsyCWxBumUDjjT0_PC4QPlTqXcPfNfouERRuvNK--Du7ds_uSmSzg)
+
+---
+
+## Migrating from 1.x
+
+| 1.x                                                                                   | 2.0                                                               |
+| :------------------------------------------------------------------------------------ | :---------------------------------------------------------------- |
+| A plain `Error` kept its message (`[HTTP 500] db password=...`)                       | Masked: `[HTTP 500] Internal Server Error`                        |
+| `toMcpToolResult(undefined)` gave `[HTTP 500] undefined`                              | `[HTTP 500] Internal Server Error`                                |
+| `400` mapped to `-32600 INVALID_REQUEST`                                              | `-32602 INVALID_PARAMS`                                           |
+| `503` mapped to `-32008 TIMEOUT`, category `TIMEOUT`                                  | `-32603 INTERNAL_ERROR`, category `UNAVAILABLE` (still retryable) |
+| `fromMcpError` ignored `status` / `statusCode` on `Error`s, records and `data.status` | Used first, before the category and the JSON-RPC code             |
+| A kit error with an empty message gave an empty message                               | The status phrase (`"Internal Server Error"`, `"Not Found"`, ...) |
+| `http-error-kit` 1.x                                                                  | `http-error-kit` 2.0 (peer dependency)                            |
+
+If an agent or client of yours checks for `-32600` on bad arguments, or for `TIMEOUT` on `503`, update it to `-32602` and `UNAVAILABLE`.
 
 ---
 
@@ -509,11 +558,13 @@ You do not need to install `@modelcontextprotocol/sdk` to use `@wthek/mcp-error-
 
 1. **Information Disclosure**:
    In production MCP servers connecting to external agents, ensure sensitive credentials, database connection strings, or full stack traces are not passed inside `details`. `toMcpToolResult` serializes `details` into text content for transparency.
-2. **Defensive Formatting**:
+2. **Unknown Errors Are Masked**:
+   `toMcpToolResult` and `toMcpProtocolError` never copy the message of an unknown error (anything that is not an `http-error-kit` error or an exposed `4xx`). It becomes `"Internal Server Error"`.
+3. **Defensive Formatting**:
    `toMcpToolResult` safely handles circular reference objects and non-standard status codes without throwing exceptions or crashing the MCP server process.
-3. **Upstream Errors in APIs**:
+4. **Upstream Errors in APIs**:
    `fromMcpError` returns a generic message for upstream `5xx` failures unless you set `exposeUpstreamMessage` or `message`. The original upstream error is kept on a non-enumerable `cause` for logging only.
-4. **No Unsanitized Prototype Mutations**:
+5. **No Unsanitized Prototype Mutations**:
    All error properties are read defensively without direct bracket assignments into prototypes or sinks.
 
 ---
@@ -524,6 +575,7 @@ When building with AI coding assistants (Claude Code, Cursor, GitHub Copilot, An
 
 ```markdown
 ### MCP Error Formatter Rule
+
 - When implementing Model Context Protocol (MCP) tool handlers, format error responses using `@wthek/mcp-error-formatter`.
 - Catch tool execution errors and transform them with `toMcpToolResult(err)`.
 - Use `mcpErrorFormatter` with `KitHttpErrorConfig.configureFormatter()` to serialize `http-error-kit` errors across MCP servers.
@@ -560,11 +612,11 @@ The original author of the project is [Himanshu Bansal][skillnter]
 
 **This is all voluntary work**, so if you want to support my efforts you can
 
--   [Buy Me A Coffee](https://www.buymeacoffee.com/skillnter)
--   [Paypal](https://www.paypal.me/skillnte)
--   [GitHub Sponsor](https://github.com/sponsors/Skillnter)
--   [Patreon](https://www.patreon.com/skillnter)
--   [Open Collective](https://opencollective.com/skillnter)
+- [Buy Me A Coffee](https://www.buymeacoffee.com/skillnter)
+- [Paypal](https://www.paypal.me/skillnte)
+- [GitHub Sponsor](https://github.com/sponsors/Skillnter)
+- [Patreon](https://www.patreon.com/skillnter)
+- [Open Collective](https://opencollective.com/skillnter)
 
 You can also use the following:
 
@@ -598,4 +650,4 @@ You can also use the following:
 [open-collective]: https://opencollective.com/skillnter
 [buy-me-a-coffee]: https://www.buymeacoffee.com/skillnter
 [patreon]: https://www.patreon.com/skillnter
-[paypal]: https://www.paypal.me/skillnter
+[paypal]: https://www.paypal.me/skillnte

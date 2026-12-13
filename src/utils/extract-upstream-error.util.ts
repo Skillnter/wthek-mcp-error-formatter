@@ -13,7 +13,7 @@ const TIMEOUT_STATUS = 504;
 const INTERNAL_STATUS = 500;
 
 /** Prefix added by `toMcpToolResult`, e.g. "[HTTP 404] ". */
-const OWN_STATUS_PREFIX = /^\[HTTP \d{3}\] /;
+const OWN_STATUS_PREFIX = /^\[HTTP (\d{3})\] /;
 /** Separator before the details block added by `toMcpToolResult`. */
 const OWN_DETAILS_SEPARATOR = "\nDetails: ";
 /**
@@ -49,36 +49,62 @@ const readMeta = (result: UnknownRecord): IMcpErrorMeta | undefined => {
 };
 
 /**
- * Joins the text items of a tool result and removes this formatter's own
- * status prefix and details block, if present.
+ * Joins the text items of a tool result.
  */
-const readToolResultText = (content: unknown[]): string => {
-  const text = content
+const joinToolResultText = (content: unknown[]): string =>
+  content
     .map((item) => asRecord(item))
     .filter(
       (item): item is UnknownRecord =>
-        item?.type === "text" && typeof item.text === "string"
+        item?.type === "text" && typeof item.text === "string",
     )
     .map((item) => item.text as string)
     .join("\n")
     .trim();
 
+/**
+ * Reads the status from this package's own "[HTTP <status>] " prefix.
+ */
+const readOwnStatus = (text: string): number | undefined => {
+  const match = OWN_STATUS_PREFIX.exec(text);
+  return match ? Number(match[1]) : undefined;
+};
+
+/**
+ * Removes this package's own "[HTTP <status>] " prefix and details suffix.
+ */
+const stripOwnFormat = (text: string): string => {
   if (!OWN_STATUS_PREFIX.test(text)) {
     return text;
   }
   const withoutPrefix = text.replace(OWN_STATUS_PREFIX, "");
   const detailsAt = withoutPrefix.indexOf(OWN_DETAILS_SEPARATOR);
-  return (detailsAt === -1 ? withoutPrefix : withoutPrefix.slice(0, detailsAt)).trim();
+  return (
+    detailsAt === -1 ? withoutPrefix : withoutPrefix.slice(0, detailsAt)
+  ).trim();
 };
 
 /**
- * Resolves the upstream HTTP status: exact status from metadata first,
- * then the metadata category, then the JSON-RPC code.
+ * Reads an explicit HTTP status from `status` or `statusCode`, if valid.
  */
-const resolveStatus = (meta?: IMcpErrorMeta, code?: number): number => {
-  const exactStatus = meta?.status;
-  if (isValidStatus(exactStatus)) {
-    return exactStatus;
+const readStatus = (record: UnknownRecord | undefined): number | undefined => {
+  if (isValidStatus(record?.status)) return record.status as number;
+  if (isValidStatus(record?.statusCode)) return record.statusCode as number;
+  return undefined;
+};
+
+/**
+ * Resolves the upstream HTTP status: an explicit status first (callers pass
+ * `_meta.error.status` here), then the metadata category, then the JSON-RPC
+ * code.
+ */
+const resolveStatus = (
+  meta?: IMcpErrorMeta,
+  code?: number,
+  explicitStatus?: number,
+): number => {
+  if (explicitStatus !== undefined) {
+    return explicitStatus;
   }
   const byCategory = meta
     ? CATEGORY_TO_STATUS_MAP[meta.category as McpErrorCategory]
@@ -145,6 +171,8 @@ const fromString = (input: string): IUpstreamMcpError => ({
  */
 const fromThrownError = (error: Error): IUpstreamMcpError => {
   const { code, data } = error as Error & { code?: unknown; data?: unknown };
+  const explicitStatus =
+    readStatus(error as unknown as UnknownRecord) ?? readStatus(asRecord(data));
   if (error.name === "McpError" && typeof code === "number") {
     return {
       code,
@@ -152,35 +180,48 @@ const fromThrownError = (error: Error): IUpstreamMcpError => {
       message: stripSdkPrefix(error.message),
       original: error,
       source: "mcp-error",
-      status: resolveStatus(undefined, code),
+      status: resolveStatus(undefined, code, explicitStatus),
     };
   }
+  const fallbackStatus = isTimeoutError(error)
+    ? TIMEOUT_STATUS
+    : UPSTREAM_FALLBACK_STATUS;
   return {
     message: error.message.trim(),
     original: error,
     source: "error",
-    status: isTimeoutError(error) ? TIMEOUT_STATUS : UPSTREAM_FALLBACK_STATUS,
+    status: explicitStatus ?? fallbackStatus,
   };
 };
 
 /**
- * Handles a tool result with `isError: true`. Uses `_meta.error` when present,
- * otherwise the JSON-RPC code the SDK may have put in the text.
+ * Handles a tool result with `isError: true`. Uses `_meta.error` (its
+ * `status`, `category` or `code`) when present, otherwise the status of this
+ * package's "[HTTP <status>]" prefix or the JSON-RPC code the SDK may have put
+ * in the text.
  */
 const fromToolResult = (
   result: UnknownRecord,
-  content: unknown[]
+  content: unknown[],
 ): IUpstreamMcpError => {
+  const metaRecord = asRecord(asRecord(result._meta)?.error);
   const meta = readMeta(result);
-  const text = readToolResultText(content);
-  const sdkCode = meta ? undefined : readSdkCode(text);
-  const code = meta ? meta.code : sdkCode;
+  const metaCode =
+    typeof metaRecord?.code === "number" ? metaRecord.code : undefined;
+  const rawText = joinToolResultText(content);
+  const text = stripOwnFormat(rawText);
+  const sdkCode = metaCode === undefined ? readSdkCode(text) : undefined;
+  const code = metaCode ?? sdkCode;
 
   const upstream: IUpstreamMcpError = {
     message: sdkCode === undefined ? text : stripSdkPrefix(text),
     original: result,
     source: "tool-result",
-    status: resolveStatus(meta, code),
+    status: resolveStatus(
+      meta,
+      code,
+      readStatus(metaRecord) ?? readOwnStatus(rawText),
+    ),
   };
   if (code !== undefined) {
     upstream.code = code;
@@ -200,7 +241,9 @@ interface IJsonRpcErrorLike {
   message: string;
 }
 
-const isJsonRpcError = (value: UnknownRecord): value is UnknownRecord & IJsonRpcErrorLike =>
+const isJsonRpcError = (
+  value: UnknownRecord,
+): value is UnknownRecord & IJsonRpcErrorLike =>
   typeof value.code === "number" && typeof value.message === "string";
 
 /**
@@ -208,14 +251,18 @@ const isJsonRpcError = (value: UnknownRecord): value is UnknownRecord & IJsonRpc
  */
 const fromJsonRpcError = (
   rpcError: IJsonRpcErrorLike,
-  input: unknown
+  input: unknown,
 ): IUpstreamMcpError => {
+  const explicitStatus =
+    readStatus(asRecord(rpcError.data)) ??
+    readStatus(rpcError as unknown as UnknownRecord) ??
+    readStatus(asRecord(input));
   const upstream: IUpstreamMcpError = {
     code: rpcError.code,
     message: rpcError.message.trim(),
     original: input,
     source: "json-rpc",
-    status: resolveStatus(undefined, rpcError.code),
+    status: resolveStatus(undefined, rpcError.code, explicitStatus),
   };
   if (rpcError.data !== undefined) {
     upstream.data = rpcError.data;
@@ -234,7 +281,7 @@ const fromJsonRpcError = (
  * @example
  * ```typescript
  * extractUpstreamError({ isError: true, content: [{ type: "text", text: "[HTTP 404] User not found" }] });
- * // { source: "tool-result", message: "User not found", status: 502, ... }
+ * // { source: "tool-result", message: "User not found", status: 404, ... }
  * ```
  */
 export const extractUpstreamError = (input: unknown): IUpstreamMcpError => {
@@ -254,7 +301,17 @@ export const extractUpstreamError = (input: unknown): IUpstreamMcpError => {
   }
 
   const rpcError = asRecord(record.error) ?? record;
-  return isJsonRpcError(rpcError)
-    ? fromJsonRpcError(rpcError, input)
-    : fromUnknown(input);
+  if (isJsonRpcError(rpcError)) {
+    return fromJsonRpcError(rpcError, input);
+  }
+  const explicitStatus = readStatus(record);
+  if (explicitStatus !== undefined) {
+    return {
+      message: typeof record.message === "string" ? record.message.trim() : "",
+      original: input,
+      source: "unknown",
+      status: explicitStatus,
+    };
+  }
+  return fromUnknown(input);
 };

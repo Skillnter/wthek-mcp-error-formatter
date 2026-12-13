@@ -31,4 +31,3 @@ export const toMcpProtocolError = (error: unknown): IMcpProtocolError => {
 
   return result;
 };
-

@@ -1,18 +1,23 @@
 # @wthek/mcp-error-formatter
 
-> Model Context Protocol (MCP) error formatter and tool response mapper for `http-error-kit`.
+> Model Context Protocol (MCP) error formatter and tool response mapper for `http-error-kit` 2.x.
 
 ## Overview
-`@wthek/mcp-error-formatter` formats `KitHttpError` instances, validation errors, and runtime exceptions into standard Model Context Protocol (MCP) tool results and JSON-RPC 2.0 error payloads. It attaches structured `_meta.error` diagnostics (including error categories, recovery hints, retryability flags, and `Retry-After` durations) to equip autonomous AI agents with the diagnostic context required for self-healing and accurate task recovery.
+
+`@wthek/mcp-error-formatter` turns `http-error-kit` errors and any other thrown value into MCP tool results (`isError: true`) and JSON-RPC 2.0 error objects. Each result carries structured `_meta.error` diagnostics (category, code, recovery hint, retryable, retryAfter, status) so AI agents can decide whether to fix arguments, authenticate, wait or give up. In the other direction, `fromMcpError` turns a failed MCP call into an `http-error-kit` error to throw from an API route.
+
+Unknown errors are masked: only `http-error-kit` errors and `4xx` errors with `expose: true` keep their message. Everything else becomes `500 "Internal Server Error"`.
 
 ## Installation
+
 ```bash
-npm install @wthek/mcp-error-formatter http-error-kit http-response-status-code
+npm install @wthek/mcp-error-formatter http-error-kit
 ```
 
 ## Quick Start
 
-### 1. Formatting Tool Errors (`toMcpToolResult`)
+### 1. Tool errors (`toMcpToolResult`)
+
 ```typescript
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { toMcpToolResult } from "@wthek/mcp-error-formatter";
@@ -21,9 +26,9 @@ import { z } from "zod";
 
 const server = new McpServer({ name: "my-mcp", version: "1.0.0" });
 
-server.tool(
+server.registerTool(
   "get_record",
-  { id: z.string() },
+  { inputSchema: { id: z.string() } },
   async ({ id }) => {
     try {
       const record = await database.find(id);
@@ -32,11 +37,12 @@ server.tool(
     } catch (err) {
       return toMcpToolResult(err);
     }
-  }
+  },
 );
 ```
 
-### 2. Global Kit Formatter Configuration (`mcpErrorFormatter`)
+### 2. Global kit formatter (`mcpErrorFormatter`)
+
 ```typescript
 import { KitHttpErrorConfig } from "http-error-kit";
 import { mcpErrorFormatter } from "@wthek/mcp-error-formatter";
@@ -44,33 +50,69 @@ import { mcpErrorFormatter } from "@wthek/mcp-error-formatter";
 KitHttpErrorConfig.configureFormatter(mcpErrorFormatter);
 ```
 
-### 3. Protocol Error Mapping (`toMcpProtocolError`)
+### 3. Protocol errors (`toMcpProtocolError`)
+
 ```typescript
 import { toMcpProtocolError } from "@wthek/mcp-error-formatter";
 
-const rpcError = toMcpProtocolError(error);
-// { code: -32602, message: "Invalid params", data: { ... } }
+toMcpProtocolError(new BadRequestError("Invalid payload", { field: "email" }));
+// { code: -32602, message: "Invalid payload", data: { field: "email" } }
+
+toMcpProtocolError(new Error("connect ECONNREFUSED 10.0.0.5:5432"));
+// { code: -32603, message: "Internal Server Error" }
+```
+
+### 4. MCP failures in an API (`fromMcpError`)
+
+```typescript
+import { fromMcpError } from "@wthek/mcp-error-formatter";
+
+try {
+  const result = await mcpClient.callTool({ name: "get_user", arguments: { id } });
+  if (result.isError) throw fromMcpError(result);
+  return result.structuredContent;
+} catch (err) {
+  throw fromMcpError(err);
+}
 ```
 
 ## API Reference
 
 ### `toMcpToolResult(error: unknown, options?: IMcpToolResultOptions): IMcpToolResult`
-Converts any caught error into a valid MCP tool result (`{ isError: true, content: [...], _meta: { error: { ... } } }`).
 
-### `mcpErrorFormatter(statusCode: number, message: string, details?: unknown): IMcpErrorPayload`
-Standard formatter function implementing `http-error-kit` `IFormatter`.
+Converts any caught value into an MCP tool result (`{ isError: true, content: [...], _meta: { error: { ... } } }`). Options: `includeStatusCode`, `includeDetails`, `includeMeta`, `category`, `recoveryHint`, `retryable`, `retryAfter`. Unknown errors are masked.
 
 ### `toMcpProtocolError(error: unknown): IMcpProtocolError`
-Maps caught errors directly to JSON-RPC 2.0 protocol error structures.
+
+Converts any caught value into a JSON-RPC 2.0 error object `{ code, message, data? }`. Unknown errors are masked.
+
+### `mcpErrorFormatter(statusCode: number, message: string, details?: unknown): IMcpErrorPayload`
+
+`http-error-kit` `IFormatter`. An empty message becomes the status phrase.
 
 ### `fromMcpError(input: unknown, options?: IFromMcpErrorOptions): KitHttpError | KitGeneralError`
-Converts a failure from an MCP server or agent call (tool result with `isError`, SDK `McpError`, JSON-RPC error, `Error`, string) into an `http-error-kit` error to throw from an API route. Default `gateway` mode: 400/404/409/410/422 pass through with the upstream message; rate limits become 503 with `Retry-After`; timeouts 504; everything else 502 with a generic message. Options: `mode: "passthrough"`, `passthroughStatuses`, `exposeUpstreamMessage`, `message` (string or function). The upstream error is on non-enumerable `cause` for logging. `http-error-kit` errors (including earlier `fromMcpError` results) are returned unchanged, so one `try`/`catch` around the whole call is safe.
+
+Converts a failed MCP call (tool result with `isError`, SDK `McpError`, JSON-RPC error or response, `Error`, string) into an `http-error-kit` error. The upstream status comes from an explicit status first (`_meta.error.status`, the `[HTTP nnn]` text prefix, `data.status`, `status` / `statusCode`), then `_meta.error.category`, then the JSON-RPC code. Default `gateway` mode: 400/404/409/410/422 pass through with the upstream message; 429 and 503 become 503 with `Retry-After`; timeouts become 504; everything else becomes 502 with a generic message. Options: `mode: "passthrough"`, `passthroughStatuses`, `exposeUpstreamMessage`, `message` (string or function). The upstream error is on non-enumerable `cause` for logging. `http-error-kit` errors are returned unchanged.
 
 ### `mapStatusToMcpCode(statusCode: number): number`
-Maps standard HTTP status codes to corresponding JSON-RPC / MCP numeric codes (e.g., 404 -> -32004, 400 -> -32602, 500 -> -32603).
+
+400 -> -32602, 401 -> -32001, 403 -> -32003, 404 -> -32004, 405/501 -> -32601, 408/504 -> -32008, 409 -> -32009, 422 -> -32602, 429 -> -32029, 500/502/503 -> -32603, other 4xx -> -32602, other 5xx -> -32603, anything else -> -32000.
+
+### Categories
+
+`VALIDATION`, `AUTHENTICATION`, `AUTHORIZATION`, `RESOURCE`, `CONFLICT`, `RATE_LIMIT`, `TIMEOUT`, `UNAVAILABLE` (503), `INTERNAL`, `GENERIC`.
+
+## Changes in 2.0
+
+- Unknown errors are masked (1.x copied any `Error` message into the result).
+- 400 maps to -32602 (was -32600); 503 maps to -32603 with category `UNAVAILABLE` (was -32008 `TIMEOUT`).
+- `fromMcpError` reads `status` / `statusCode` / `data.status` before the category and code.
+- Requires `http-error-kit` 2.x.
 
 ## Safety Rules for AI Agents
-1. Wrap MCP tool execution blocks in `try ... catch` and delegate caught exceptions to `toMcpToolResult(err)`.
-2. Inspect `_meta.error.retryable` and `_meta.error.recoveryHint` in error responses before retrying or escalating failures.
-3. For rate limit errors (`429`), respect `_meta.error.retryAfter` before dispatching subsequent requests.
-4. In API routes that call an MCP server or agent, `throw fromMcpError(errOrResult)` instead of mapping statuses by hand; keep upstream 5xx messages hidden unless known to be safe.
+
+1. Wrap MCP tool handlers in `try ... catch` and return `toMcpToolResult(err)`.
+2. Log the original error before returning the result: unknown errors are masked in the result.
+3. Check `_meta.error.retryable` and `_meta.error.recoveryHint` before retrying or escalating.
+4. For `RATE_LIMIT` and `UNAVAILABLE`, wait `_meta.error.retryAfter` seconds when present.
+5. In API routes that call an MCP server, `throw fromMcpError(errOrResult)` instead of mapping statuses by hand; keep upstream 5xx messages hidden unless known to be safe.
