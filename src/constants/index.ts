@@ -4,11 +4,7 @@ export {
   STATUS_TO_CATEGORY_MAP,
 } from "./mcp-error-categories.constant";
 export { MCP_ERROR_CODES } from "./mcp-error-codes.constant";
-export {
-  ClassLimits,
-  FALLBACK_STATUS_CODE,
-  STATUS_TO_MCP_MAP,
-} from "./status-mcp-map.constant";
+export { ClassLimits, STATUS_TO_MCP_MAP } from "./status-mcp-map.constant";
 export {
   CATEGORY_TO_STATUS_MAP,
   DEFAULT_PASSTHROUGH_STATUSES,

@@ -25,7 +25,7 @@ export const STATUS_TO_CATEGORY_MAP: Record<number, McpErrorCategory> = {
   500: "INTERNAL",
   501: "INTERNAL",
   502: "INTERNAL",
-  503: "TIMEOUT",
+  503: "UNAVAILABLE",
   504: "TIMEOUT",
 };
 
@@ -61,13 +61,18 @@ export const RETRYABLE_STATUS_CODES = new Set<number>([
  */
 export const DEFAULT_RECOVERY_HINTS: Record<McpErrorCategory, string> = {
   AUTHENTICATION: "Provide valid authentication credentials.",
-  AUTHORIZATION: "Ensure the caller has required permissions to perform this operation.",
+  AUTHORIZATION:
+    "Ensure the caller has required permissions to perform this operation.",
   CONFLICT: "Resolve conflicting resource state before repeating the request.",
-  GENERIC: "An unexpected error occurred. Review the error message for details.",
-  INTERNAL: "An internal server error occurred. Inspect server logs or retry later.",
-  RATE_LIMIT: "Rate limit reached. Reduce request frequency and wait before retrying.",
+  GENERIC:
+    "An unexpected error occurred. Review the error message for details.",
+  INTERNAL:
+    "An internal server error occurred. Inspect server logs or retry later.",
+  RATE_LIMIT:
+    "Rate limit reached. Reduce request frequency and wait before retrying.",
   RESOURCE: "Verify that the requested resource identifier exists.",
   TIMEOUT: "The operation timed out. Verify network connectivity and retry.",
-  VALIDATION: "Verify tool arguments against the required schema and correct validation errors.",
+  UNAVAILABLE: "The service is temporarily unavailable. Wait before retrying.",
+  VALIDATION:
+    "Verify tool arguments against the required schema and correct validation errors.",
 };
-

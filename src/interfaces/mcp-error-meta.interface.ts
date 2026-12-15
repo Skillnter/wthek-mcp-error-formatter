@@ -10,6 +10,7 @@ export type McpErrorCategory =
   | "RATE_LIMIT"
   | "RESOURCE"
   | "TIMEOUT"
+  | "UNAVAILABLE"
   | "VALIDATION";
 
 /**
@@ -38,4 +39,3 @@ export interface IMcpResultMeta {
   error: IMcpErrorMeta;
   [key: string]: unknown;
 }
-

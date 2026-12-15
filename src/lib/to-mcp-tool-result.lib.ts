@@ -33,7 +33,7 @@ import { mapStatusToMcpCode } from "./map-status-to-mcp-code.lib";
  */
 export const toMcpToolResult = (
   error: unknown,
-  options?: IMcpToolResultOptions
+  options?: IMcpToolResultOptions,
 ): IMcpToolResult => {
   const { details, headers, message, statusCode } =
     extractErrorComponents(error);
@@ -62,7 +62,7 @@ export const toMcpToolResult = (
       mcpCode,
       headers,
       details,
-      options
+      options,
     );
     result._meta = {
       error: errorMeta,

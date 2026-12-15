@@ -10,12 +10,7 @@ import type { IMcpErrorMeta } from "./mcp-error-meta.interface";
  * - `unknown`: anything else
  */
 export type UpstreamMcpErrorSource =
-  | "error"
-  | "json-rpc"
-  | "mcp-error"
-  | "string"
-  | "tool-result"
-  | "unknown";
+  "error" | "json-rpc" | "mcp-error" | "string" | "tool-result" | "unknown";
 
 /**
  * Everything known about an upstream MCP failure. Attached as `cause` to the

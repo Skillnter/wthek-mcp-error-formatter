@@ -2,7 +2,12 @@ export type {
   FromMcpErrorMode,
   IFromMcpErrorOptions,
 } from "./from-mcp-error-options.interface";
-export type { IMcpContentItem } from "./mcp-content-item.interface";
+export type {
+  IMcpContentItem,
+  IMcpEmbeddedResource,
+  IMcpImageContent,
+  IMcpTextContent,
+} from "./mcp-content-item.interface";
 export type {
   IMcpErrorMeta,
   IMcpResultMeta,

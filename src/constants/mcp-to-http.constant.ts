@@ -15,6 +15,7 @@ export const CATEGORY_TO_STATUS_MAP: Record<McpErrorCategory, number> = {
   RATE_LIMIT: 429,
   RESOURCE: 404,
   TIMEOUT: 504,
+  UNAVAILABLE: 503,
   VALIDATION: 400,
 };
 
